@@ -13,12 +13,12 @@
 
   // ---------- Settings you can tweak ----------
   // Light → dense. Plain keyboard characters, sorted by how much "ink" they use.
-  const RAMP = "  .:-~=+*?!7%8@0";   // a space means "leave this spot black"
+  const RAMP = "  ..:~=+*#%@@@@@@@@@";   // Extended with more dense characters for better detail
   const BG_RAMP = " .,:;~-";           // characters for the drifting backdrop
   const SCRAMBLE = "!<>-_\\/[]{}=+*^?#%@$&01";
   const FONT = "'Courier New', ui-monospace, Menlo, monospace";
   const CHAR_ASPECT = 0.6;             // monospace glyph width ÷ height
-  const CHAR_SIZE = 9.5;               // character height in px: smaller = more detail
+  const CHAR_SIZE = 7.5;               // Will be adjusted based on screen size
   const REVEAL_SECONDS = 3.4;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -69,26 +69,56 @@
 
   // ---------- Layout: the portrait framed inside the window ----------
   function build() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const W = window.innerWidth, H = window.innerHeight;
+    const isMobile = W < 768;
+    
+    // Higher DPR on mobile for crisp display
+    const dpr = isMobile ? Math.min(window.devicePixelRatio || 1, 3) : Math.min(window.devicePixelRatio || 1, 2);
+    
     canvas.width = W * dpr; canvas.height = H * dpr;
     canvas.style.width = W + "px"; canvas.style.height = H + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     stage = { x: 0, y: 0, w: W, h: H };
     if (!image) return;
 
+    // Scene fills the whole window
+    stage = { x: 0, y: 0, w: W, h: H };
+
     // The scene fills the whole window: no bars or frame, the backdrop runs edge to edge.
     stage = { x: 0, y: 0, w: W, h: H };
 
     // Portrait fills the frame height and runs off the bottom edge, like a film close-up.
     const imgAspect = image.width / image.height;
-    const portraitH = W >= H ? stage.h * (imgAspect > 1 ? 1.0 : 1.1) : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
-    rows = clamp(Math.round(portraitH / CHAR_SIZE), 40, 130);   // chunky but detailed characters
+    
+    // Responsive character size - MUCH smaller on mobile for bigger portrait
+    const charSize = isMobile ? 3.5 : 7.5;  // 3.5px on mobile = MUCH larger portrait!
+    
+    // Mobile: Fill the ENTIRE screen, Desktop: Keep original behavior
+    let portraitH;
+    if (isMobile) {
+      // On mobile, make portrait fill ENTIRE screen (100%)
+      portraitH = Math.max(stage.h * 0.98, stage.w * 1.2 / imgAspect);
+    } else {
+      portraitH = W >= H ? stage.h * (imgAspect > 1 ? 1.0 : 1.1) : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
+    }
+    
+    // Much more rows on mobile for MAXIMUM clarity and size
+    const minRows = isMobile ? 120 : 50;
+    const maxRows = isMobile ? 300 : 180;
+    rows = clamp(Math.round(portraitH / charSize), minRows, maxRows);
     cols = Math.round((rows * imgAspect) / CHAR_ASPECT);
     cellH = portraitH / rows; cellW = cellH * CHAR_ASPECT;
     offsetX = stage.x + (stage.w - cols * cellW) / 2;
-    offsetY = W >= H ? stage.y + stage.h * 0.04 : stage.y + (stage.h - rows * cellH) / 2;
-    mouseRadius = Math.max(100, stage.h * 0.16);
+    
+    // Mobile: Center vertically for maximum display, Desktop: Keep original positioning
+    if (isMobile) {
+      // Center the portrait perfectly on mobile
+      offsetY = stage.y + (stage.h - rows * cellH) / 2;
+    } else {
+      offsetY = W >= H ? stage.y + stage.h * 0.04 : stage.y + (stage.h - rows * cellH) / 2;
+    }
+    
+    mouseRadius = isMobile ? Math.max(60, stage.h * 0.1) : Math.max(100, stage.h * 0.16);
 
     // Shrink the photo to one pixel per character and read the pixels.
     const off = document.createElement("canvas");
@@ -158,11 +188,19 @@
         const base = lumAt(c, r);
         const detail = base - localMean(c, r);
         const inHand = hand && pointInPoly(c / cols, r / rows, hand);
-        const lum = clamp(base + detail * 1.6, 0, 1);
+        
+        // Calculate distance from face center for depth-of-field effect
+        const faceDistX = (c - fcx) / (face.w * cols);
+        const faceDistY = (r - fcy) / (face.h * rows);
+        const faceDist = Math.sqrt(faceDistX * faceDistX + faceDistY * faceDistY);
+        
+        // MAXIMUM sharpness for baby face! Background gets blurred
+        const sharpness = faceDist < 1.0 ? 6.5 : faceDist < 1.4 ? 4.5 : clamp(4.5 - (faceDist - 1.4) * 3.5, 0.15, 4.5);
+        const lum = clamp(base + detail * sharpness, 0, 1);
 
-        const cell = { c, r, R, G, B, lum };
+        const cell = { c, r, R, G, B, lum, faceDist };
         // Face oval distance (1 = on the edge). Hair = darker cells outside the face.
-        const fd = Math.hypot((c - fcx) / (face.w * cols), (r - fcy) / (face.h * rows));
+        const fd = faceDist;
         const onBody = (settings.body || []).some((poly) => pointInPoly(c / cols, r / rows, poly));
         cell.hair = fd > 1 && lum < 0.33 && !onBody ? clamp((fd - 1) * 1.4, 0, 1) * smooth(fcy - face.h * rows, rows * 0.7, r) : 0;
         cell.body = r / rows;   // 0 at the top → 1 at the bottom (used for breathing)
@@ -318,20 +356,54 @@
   function applyTheme() {
     document.body.dataset.theme = theme;
     for (const cell of cells) {
-      const { lum, R, G, B } = cell;
+      const { lum, R, G, B, faceDist } = cell;
       // High contrast: shadows thin out, skin and highlights become bright solid glyphs.
-      const n = clamp(((theme === "dark" ? lum : 1 - lum) - 0.04) / 0.92, 0, 1);
-      // Dark hair still gets light strokes; edge characters get lighter so the outline dissolves.
-      const ink = (0.2 + 0.8 * Math.pow(n, 0.85)) * (0.45 + 0.55 * cell.fade);
+      const n = clamp(((theme === "dark" ? lum : 1 - lum) - 0.02) / 0.96, 0, 1);
+      
+      // Depth-of-field: baby face is CRYSTAL CLEAR, background progressively blurs
+      const blurAmount = faceDist < 1.0 ? 0 : faceDist < 1.4 ? clamp((faceDist - 1.0) * 0.35, 0, 0.25) : clamp((faceDist - 1.0) * 1.0, 0, 0.9);
+      
+      // Maximum sharpness boost for baby's face
+      const sharpFace = faceDist < 1.0 ? 1.4 : faceDist < 1.4 ? 1.2 : 1.0;
+      
+      // Enhanced ink density for face details
+      const ink = (0.15 + 0.85 * Math.pow(n, 0.80)) * (0.5 + 0.5 * cell.fade) * sharpFace;
+      
+      // Apply blur to background by reducing character variety
+      let charIndex = clamp(Math.round(ink * (RAMP.length - 1)), 0, RAMP.length - 1);
+      if (blurAmount > 0.2) {
+        // Heavily blur background
+        charIndex = Math.round(charIndex * (1 - blurAmount * 0.7));
+      }
+      
       cell.ink = ink;
-      cell.ch = cell.wisp || RAMP[clamp(Math.round(ink * (RAMP.length - 1)), 0, RAMP.length - 1)];
+      cell.ch = cell.wisp || RAMP[charIndex];
+      cell.blurAmount = blurAmount;
 
-      // Colour: the photo's own colour, a little more saturated, at the brightness of the tone.
-      const grey = (R + G + B) / 3, sat = 1.35;
+      // Colour: the photo's own colour, highly saturated for baby face, desaturated background
+      const grey = (R + G + B) / 3;
+      const sat = faceDist < 1.0 ? 1.75 : faceDist < 1.4 ? 1.5 : clamp(1.35 - blurAmount * 1.0, 0.35, 1.35);
       let r = grey + (R - grey) * sat, g = grey + (G - grey) * sat, b = grey + (B - grey) * sat;
       const m = Math.max(r, g, b, 1);
-      const value = theme === "dark" ? 120 + ink * 135 : 110 - ink * 100;
+      
+      // Baby face gets much brighter and more vibrant
+      const faceBoost = faceDist < 1.0 ? 1.25 : faceDist < 1.4 ? 1.12 : 1.0;
+      const value = (theme === "dark" ? 130 + ink * 125 : 100 - ink * 90) * faceBoost;
       r = clamp((r / m) * value, 0, 255) | 0; g = clamp((g / m) * value, 0, 255) | 0; b = clamp((b / m) * value, 0, 255) | 0;
+      
+      // Heavily desaturate and darken background (strong blur effect)
+      if (blurAmount > 0.2) {
+        const bgGrey = (r + g + b) / 3;
+        r = Math.round(bgGrey + (r - bgGrey) * (1 - blurAmount * 1.3));
+        g = Math.round(bgGrey + (g - bgGrey) * (1 - blurAmount * 1.3));
+        b = Math.round(bgGrey + (b - bgGrey) * (1 - blurAmount * 1.3));
+        // Darken background more
+        const darken = 1 - blurAmount * 0.4;
+        r = Math.round(r * darken);
+        g = Math.round(g * darken);
+        b = Math.round(b * darken);
+      }
+      
       cell.color = `rgb(${r},${g},${b})`;
     }
     // Film grain texture, made once.
@@ -444,7 +516,11 @@
     for (let i = ripples.length - 1; i >= 0; i--) if (t - ripples[i].t > 2.5) ripples.splice(i, 1);
     const rippleWorld = ripples.map((rp) => { const [x, y] = toWorld(rp.x, rp.y); return { x, y, age: t - rp.t }; });
 
-    ctx.font = `bold ${cellH * 1.1}px ${FONT}`;
+    // Mobile: Much bolder font for maximum visibility
+    const isMobileRender = stage.w < 768;
+    const fontWeight = isMobileRender ? "900" : "bold";
+    const fontSize = isMobileRender ? cellH * 1.15 : cellH * 1.1; // Slightly larger on mobile
+    ctx.font = `${fontWeight} ${fontSize}px ${FONT}`;
     ctx.textBaseline = "top";
     let lastStyle = "";
     const glowing = [];   // characters to re-draw with a light overlay
@@ -532,8 +608,12 @@
       if (p >= 1 && hash(cell.c, cell.r, Math.floor(t * 4)) > 0.996) glow = Math.max(glow, 0.6);
 
       if (ch === " ") continue;
-      if (color + alpha !== lastStyle) {
-        ctx.fillStyle = color; ctx.globalAlpha = alpha; lastStyle = color + alpha;
+      
+      // Apply strong blur effect to background
+      const finalAlpha = cell.blurAmount > 0.2 ? alpha * (1 - cell.blurAmount * 0.6) : alpha;
+      
+      if (color + finalAlpha !== lastStyle) {
+        ctx.fillStyle = color; ctx.globalAlpha = finalAlpha; lastStyle = color + finalAlpha;
       }
       ctx.fillText(ch, x, y);
       if (glow > 0.03) glowing.push(ch, x, y, glow * cell.fade);

@@ -2,14 +2,24 @@
 
 html, body {
   height: 100%;
+  width: 100%;
   overflow: hidden;
   background: #050506;
   touch-action: none;
   user-select: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
 }
 body[data-theme="paper"] { background: #f2f2f2; }
 
-#portrait { position: fixed; inset: 0; display: block; cursor: crosshair; }
+#portrait { 
+  position: fixed; 
+  inset: 0; 
+  display: block; 
+  cursor: crosshair;
+  width: 100vw;
+  height: 100vh;
+}
 
 #welcome {
   position: fixed;
@@ -47,5 +57,50 @@ body[data-theme="paper"] { background: #f2f2f2; }
   background: rgba(20, 20, 20, 0.88);
   color: #eee;
   font: 13px/1.5 ui-monospace, Menlo, monospace;
+  z-index: 1000;
 }
 #toast pre { margin-top: 8px; padding: 8px; background: #000; border-radius: 6px; white-space: pre-wrap; user-select: text; }
+
+/* Mobile optimizations */
+@media (max-width: 768px) {
+  #portrait {
+    cursor: default;
+  }
+  
+  #welcome {
+    padding: 20px;
+    gap: 12px;
+  }
+  
+  #welcome h1 {
+    font-size: 22px;
+  }
+  
+  #welcome p {
+    font-size: 14px;
+  }
+  
+  #toast {
+    bottom: 16px;
+    max-width: 90vw;
+    font-size: 12px;
+    padding: 10px 14px;
+  }
+  
+  .button {
+    padding: 12px 24px;
+    font-size: 14px;
+  }
+}
+
+/* Very small mobile screens */
+@media (max-width: 480px) {
+  #welcome h1 {
+    font-size: 20px;
+  }
+  
+  #toast {
+    font-size: 11px;
+    padding: 8px 12px;
+  }
+}
