@@ -72,8 +72,8 @@
     const W = window.innerWidth, H = window.innerHeight;
     const isMobile = W < 768;
     
-    // Higher DPR on mobile for crisp display
-    const dpr = isMobile ? Math.min(window.devicePixelRatio || 1, 3) : Math.min(window.devicePixelRatio || 1, 2);
+    // Standard DPR for consistent rendering
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     
     canvas.width = W * dpr; canvas.height = H * dpr;
     canvas.style.width = W + "px"; canvas.style.height = H + "px";
@@ -90,35 +90,44 @@
     // Portrait fills the frame height and runs off the bottom edge, like a film close-up.
     const imgAspect = image.width / image.height;
     
-    // Responsive character size - MUCH smaller on mobile for bigger portrait
-    const charSize = isMobile ? 3.5 : 7.5;  // 3.5px on mobile = MUCH larger portrait!
+    // Responsive character size - adjusted for proper mobile display
+    const charSize = isMobile ? 4.8 : 7.5;  // 4.8px on mobile for balanced size
     
-    // Mobile: Fill the ENTIRE screen, Desktop: Keep original behavior
+    // Mobile: Fill screen properly maintaining aspect ratio
     let portraitH;
     if (isMobile) {
-      // On mobile, make portrait fill ENTIRE screen (100%)
-      portraitH = Math.max(stage.h * 0.98, stage.w * 1.2 / imgAspect);
+      // On mobile, maintain proper aspect ratio and fit to screen
+      const maxH = stage.h * 0.92;
+      const maxW = stage.w * 0.95;
+      if (imgAspect > stage.w / stage.h) {
+        // Wider image - fit to width
+        portraitH = maxW / imgAspect;
+      } else {
+        // Taller image - fit to height
+        portraitH = Math.min(maxH, maxW / imgAspect);
+      }
     } else {
       portraitH = W >= H ? stage.h * (imgAspect > 1 ? 1.0 : 1.1) : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
     }
     
-    // Much more rows on mobile for MAXIMUM clarity and size
-    const minRows = isMobile ? 120 : 50;
-    const maxRows = isMobile ? 300 : 180;
+    // Reasonable rows for mobile - not too many
+    const minRows = isMobile ? 80 : 50;
+    const maxRows = isMobile ? 160 : 180;
     rows = clamp(Math.round(portraitH / charSize), minRows, maxRows);
     cols = Math.round((rows * imgAspect) / CHAR_ASPECT);
     cellH = portraitH / rows; cellW = cellH * CHAR_ASPECT;
+    
+    // Center horizontally
     offsetX = stage.x + (stage.w - cols * cellW) / 2;
     
-    // Mobile: Center vertically for maximum display, Desktop: Keep original positioning
+    // Center vertically on mobile, different on desktop
     if (isMobile) {
-      // Center the portrait perfectly on mobile
       offsetY = stage.y + (stage.h - rows * cellH) / 2;
     } else {
       offsetY = W >= H ? stage.y + stage.h * 0.04 : stage.y + (stage.h - rows * cellH) / 2;
     }
     
-    mouseRadius = isMobile ? Math.max(60, stage.h * 0.1) : Math.max(100, stage.h * 0.16);
+    mouseRadius = isMobile ? Math.max(70, stage.h * 0.11) : Math.max(100, stage.h * 0.16);
 
     // Shrink the photo to one pixel per character and read the pixels.
     const off = document.createElement("canvas");
@@ -516,10 +525,10 @@
     for (let i = ripples.length - 1; i >= 0; i--) if (t - ripples[i].t > 2.5) ripples.splice(i, 1);
     const rippleWorld = ripples.map((rp) => { const [x, y] = toWorld(rp.x, rp.y); return { x, y, age: t - rp.t }; });
 
-    // Mobile: Much bolder font for maximum visibility
+    // Mobile: Balanced font for good visibility without distortion
     const isMobileRender = stage.w < 768;
-    const fontWeight = isMobileRender ? "900" : "bold";
-    const fontSize = isMobileRender ? cellH * 1.15 : cellH * 1.1; // Slightly larger on mobile
+    const fontWeight = isMobileRender ? "bold" : "bold";
+    const fontSize = cellH * 1.05; // Consistent sizing
     ctx.font = `${fontWeight} ${fontSize}px ${FONT}`;
     ctx.textBaseline = "top";
     let lastStyle = "";
